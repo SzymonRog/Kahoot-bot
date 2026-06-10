@@ -1,0 +1,80 @@
+"""Loads and validates configuration from environment / .env.
+
+Required secrets are checked at startup so a missing key produces a clear exit
+message instead of failing mid-game.
+"""
+
+import os
+import sys
+from dataclasses import dataclass
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+@dataclass(frozen=True)
+class Config:
+    telegram_token: str
+    telegram_chat_id: str | None  # None = accept any chat
+    openrouter_api_key: str
+    bot_name: str
+    model: str
+    fallback_model: str | None
+    model_timeout: float
+    auto_submit: bool
+    ws_max_reconnects: int
+    on_busy: str  # "reject" | "replace"
+
+
+def _bool(value: str | None, default: bool) -> bool:
+    if value is None or value == "":
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _str_or_none(value: str | None) -> str | None:
+    value = (value or "").strip()
+    return value or None
+
+
+def load_config() -> Config:
+    missing = [
+        key
+        for key in ("TELEGRAM_TOKEN", "OPENROUTER_API_KEY")
+        if not (os.getenv(key) or "").strip()
+    ]
+    if missing:
+        sys.stderr.write(
+            "Missing required env var(s): "
+            + ", ".join(missing)
+            + "\nCopy .env.example to .env and fill them in.\n"
+        )
+        sys.exit(1)
+
+    on_busy = (os.getenv("ON_BUSY") or "reject").strip().lower()
+    if on_busy not in ("reject", "replace"):
+        on_busy = "reject"
+
+    try:
+        model_timeout = float(os.getenv("MODEL_TIMEOUT_SECONDS") or "4")
+    except ValueError:
+        model_timeout = 4.0
+
+    try:
+        ws_max_reconnects = int(os.getenv("WS_MAX_RECONNECTS") or "5")
+    except ValueError:
+        ws_max_reconnects = 5
+
+    return Config(
+        telegram_token=os.environ["TELEGRAM_TOKEN"].strip(),
+        telegram_chat_id=_str_or_none(os.getenv("TELEGRAM_CHAT_ID")),
+        openrouter_api_key=os.environ["OPENROUTER_API_KEY"].strip(),
+        bot_name=(os.getenv("BOT_NAME") or "SzymonR").strip(),
+        model=(os.getenv("OPENROUTER_MODEL") or "google/gemini-2.5-flash-lite").strip(),
+        fallback_model=_str_or_none(os.getenv("OPENROUTER_FALLBACK_MODEL")),
+        model_timeout=model_timeout,
+        auto_submit=_bool(os.getenv("AUTO_SUBMIT"), False),
+        ws_max_reconnects=ws_max_reconnects,
+        on_busy=on_busy,
+    )

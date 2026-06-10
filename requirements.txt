@@ -1,0 +1,6 @@
+aiohttp>=3.9
+websockets>=12.0
+python-dotenv>=1.0
+
+# Note: private-quiz token decoding shells out to Node.js (must be on PATH).
+# js2py is NOT used — it is broken on Python 3.12+.
