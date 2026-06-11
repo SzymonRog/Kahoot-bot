@@ -51,7 +51,26 @@ SELECTORS = {
 
 _CLICK_TIMEOUT_MS = 4000
 _JOIN_TIMEOUT_MS = 20000
-_PODIUM_SETTLE_SECONDS = 3.0  # let the rank animation finish before the shot
+
+# Live page registry: while a browser game is running (and for the linger
+# window after game over), bot.py's /screenshot command can capture the
+# bot's current view on demand.
+_current: dict = {"page": None, "name": ""}
+
+
+async def take_screenshot() -> tuple[bytes, str] | None:
+    """Screenshot the bot's current browser view, if a page is open.
+
+    Returns (png_bytes, player_name) or None when no browser game is active.
+    Never raises."""
+    page = _current["page"]
+    if page is None:
+        return None
+    try:
+        return await page.screenshot(type="png"), _current["name"]
+    except Exception as e:  # noqa: BLE001
+        print(f"[Screenshot error] {e}")
+        return None
 
 
 async def play(
@@ -90,10 +109,13 @@ async def play(
         page = await browser.new_page(viewport={"width": 1280, "height": 800})
         frames: asyncio.Queue = asyncio.Queue()
         page.on("websocket", lambda ws: _tap_socket(ws, frames))
+        _current["page"] = page
+        _current["name"] = cfg.bot_name
 
         await _join(page, pin, cfg.bot_name)
         await _game_loop(page, frames, session, cfg, telegram, chat_id, stop_event)
     finally:
+        _current["page"] = None
         # Closing must never mask the real error.
         if browser is not None:
             try:
@@ -182,10 +204,18 @@ async def _game_loop(page, frames, session, cfg, telegram, chat_id, stop_event) 
                 # Host closed the game without a podium frame we saw — still
                 # capture whatever final screen the page is showing.
                 state["over"] = True
-                await _finish(page, telegram, chat_id, {}, state)
+                await _finish(page, cfg, telegram, chat_id, {}, state)
             break
         for msg in _parse_frames(payload):
             await _process(page, session, cfg, telegram, chat_id, msg, state)
+
+    # Keep the browser open after game over so /screenshot can re-capture the
+    # result page (e.g. if the auto-shot caught a transition screen).
+    if state["over"] and state["joined"] and not stop_event.is_set() and cfg.screenshot_linger > 0:
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=cfg.screenshot_linger)
+        except asyncio.TimeoutError:
+            pass
 
 
 async def _process(page, session, cfg, telegram, chat_id, msg, state) -> None:
@@ -198,6 +228,7 @@ async def _process(page, session, cfg, telegram, chat_id, msg, state) -> None:
         if not err:
             if not state["joined"]:
                 state["joined"] = True
+                _current["name"] = state["name"]
                 GAME.set_joined(state["name"])
                 await telegram.send(
                     f"✅ Bot <b>{state['name']}</b> joined the game (browser)!", chat_id
@@ -231,7 +262,7 @@ async def _process(page, session, cfg, telegram, chat_id, msg, state) -> None:
     if msg_id == GAME_OVER_ID:
         if not state["over"]:
             state["over"] = True
-            await _finish(page, telegram, chat_id, extract_content(data) or {}, state)
+            await _finish(page, cfg, telegram, chat_id, extract_content(data) or {}, state)
         return
 
     # Answerable question.
@@ -355,15 +386,21 @@ async def _click_text(page, text: str) -> bool:
 # ── game over ─────────────────────────────────────────────
 
 
-async def _finish(page, telegram, chat_id, results: dict, state) -> None:
+async def _finish(page, cfg, telegram, chat_id, results: dict, state) -> None:
     """Send the text summary, then the screenshot of the REAL result page."""
     GAME.set_results(results)
     await telegram.send(format_results(results), chat_id)
     try:
-        await asyncio.sleep(_PODIUM_SETTLE_SECONDS)
+        await asyncio.sleep(cfg.screenshot_delay)
         shot = await page.screenshot(type="png")
+        hint = ""
+        if cfg.screenshot_linger > 0:
+            hint = (
+                f"\nBrowser stays open ~{int(cfg.screenshot_linger)}s — "
+                f"send /screenshot to capture again."
+            )
         await telegram.send_photo(
-            shot, caption=f"📸 Result page — <b>{state['name']}</b>", chat_id=chat_id
+            shot, caption=f"📸 Result page — <b>{state['name']}</b>{hint}", chat_id=chat_id
         )
     except Exception as e:  # noqa: BLE001
         await telegram.send(f"⚠️ Could not capture the result page: {e}", chat_id)

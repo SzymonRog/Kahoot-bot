@@ -7,6 +7,9 @@ Telegram-driven Kahoot bot. DM a game PIN to your bot:
   lightweight OpenRouter model's suggested answer per question (optionally
   auto-submits).
 
+Commands: send a PIN to play, `/stop`, `/status`, `/screenshot` (photo of the
+bot's current browser view, also available after game over), `/help`.
+
 Built for **low latency** and **resilience** — one long-lived process that
 survives an entire event without a restart. Uses Telegram long-polling, so it
 needs no public URL or open ports: runs identically on a phone (Termux) or a
@@ -34,6 +37,8 @@ python bot.py
 | `MODEL_TIMEOUT_SECONDS` | Per-question model timeout (default 4). |
 | `AUTO_SUBMIT` | `true` to submit answers automatically. Default `false` (report only). |
 | `PLAYER_MODE` | `browser` (default) plays private quizzes in headless Chromium and sends a **screenshot of the real kahoot.it result page** to Telegram; `websocket` is the old lightweight mode (no screenshot, works on Termux). |
+| `SCREENSHOT_DELAY_SECONDS` | Wait before the automatic game-over screenshot (default 7). Raise it if the photo catches a loading screen. |
+| `SCREENSHOT_LINGER_SECONDS` | How long the browser stays open after game over (default 60) so `/screenshot` can re-capture the result page. |
 | `WS_MAX_RECONNECTS` | Live socket reconnect attempts (default 5). |
 | `ON_BUSY` | `reject` (default) or `replace` when a PIN arrives mid-game. |
 | `DASHBOARD_ENABLED` | `true` (default) to serve the live web view. |

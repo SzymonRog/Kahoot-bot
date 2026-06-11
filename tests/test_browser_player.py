@@ -6,7 +6,11 @@ real page can't run in CI.
 
 import json
 
-from kahoot.browser_player import _parse_frames
+from kahoot.browser_player import _parse_frames, take_screenshot
+
+
+async def test_take_screenshot_returns_none_without_active_page():
+    assert await take_screenshot() is None
 
 
 def test_parse_frames_str_payload():

@@ -26,6 +26,8 @@ class Config:
     ws_max_reconnects: int
     on_busy: str  # "reject" | "replace"
     player_mode: str  # "browser" (play in Chromium, screenshot result) | "websocket"
+    screenshot_delay: float   # seconds to wait at game over before the auto-screenshot
+    screenshot_linger: float  # seconds to keep the browser open after game over (/screenshot)
     dashboard_enabled: bool
     dashboard_host: str
     dashboard_port: int
@@ -66,6 +68,16 @@ def load_config() -> Config:
         player_mode = "browser"
 
     try:
+        screenshot_delay = float(os.getenv("SCREENSHOT_DELAY_SECONDS") or "7")
+    except ValueError:
+        screenshot_delay = 7.0
+
+    try:
+        screenshot_linger = float(os.getenv("SCREENSHOT_LINGER_SECONDS") or "60")
+    except ValueError:
+        screenshot_linger = 60.0
+
+    try:
         model_timeout = float(os.getenv("MODEL_TIMEOUT_SECONDS") or "4")
     except ValueError:
         model_timeout = 4.0
@@ -92,6 +104,8 @@ def load_config() -> Config:
         ws_max_reconnects=ws_max_reconnects,
         on_busy=on_busy,
         player_mode=player_mode,
+        screenshot_delay=screenshot_delay,
+        screenshot_linger=screenshot_linger,
         dashboard_enabled=_bool(os.getenv("DASHBOARD_ENABLED"), True),
         dashboard_host=(os.getenv("DASHBOARD_HOST") or "127.0.0.1").strip(),
         dashboard_port=dashboard_port,

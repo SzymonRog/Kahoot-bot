@@ -19,7 +19,7 @@ from telegram_client import TelegramClient
 from kahoot.session import get_session
 from kahoot.visibility import check, format_answers
 from kahoot.live import listen
-from kahoot.browser_player import play as play_in_browser
+from kahoot.browser_player import play as play_in_browser, take_screenshot
 from errors import GameNotFoundError, BrowserUnavailableError
 from dashboard import GAME, start_dashboard
 
@@ -70,6 +70,17 @@ class Bot:
                 await self._telegram.send("🛑 Stopped the running game.", chat_id)
             else:
                 await self._telegram.send("Nothing is running.", chat_id)
+        elif cmd == "/screenshot":
+            shot = await take_screenshot()
+            if shot:
+                png, name = shot
+                await self._telegram.send_photo(
+                    png, caption=f"📸 Live view — <b>{name}</b>", chat_id=chat_id
+                )
+            else:
+                await self._telegram.send(
+                    "⚠️ No browser game view to capture right now.", chat_id
+                )
         elif cmd == "/status":
             running = self._active is not None and not self._active[0].done()
             await self._telegram.send(
@@ -80,6 +91,7 @@ class Bot:
                 "<b>Kahoot bot</b>\n"
                 "• Send a numeric <b>PIN</b> to solve a game.\n"
                 "• /stop — stop the current game.\n"
+                "• /screenshot — photo of the bot's current browser view.\n"
                 "• /status — is a game running?\n"
                 "• /help — this message.",
                 chat_id,
