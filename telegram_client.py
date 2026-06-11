@@ -10,8 +10,14 @@ import aiohttp
 
 
 class TelegramClient:
-    def __init__(self, token: str, session: aiohttp.ClientSession, chat_id: str | None = None):
-        self._base = f"https://api.telegram.org/bot{token}"
+    def __init__(
+        self,
+        token: str,
+        session: aiohttp.ClientSession,
+        chat_id: str | None = None,
+        api_base: str = "https://api.telegram.org",
+    ):
+        self._base = f"{api_base}/bot{token}"
         self._session = session
         # Default chat for outgoing messages and (if set) the only allowed sender.
         self._chat_id = chat_id
@@ -37,6 +43,35 @@ class TelegramClient:
                     await asyncio.sleep(0.5)
                     continue
                 print(f"[Telegram send error] {e}")
+
+    async def send_photo(
+        self, photo: bytes, caption: str = "", chat_id: str | None = None
+    ) -> None:
+        """Send a PNG photo. Never raises — a failed send must not break a solve."""
+        target = chat_id or self._chat_id
+        if not target:
+            return
+        for attempt in range(2):
+            # FormData is single-use; rebuild it for the retry.
+            form = aiohttp.FormData()
+            form.add_field("chat_id", target)
+            if caption:
+                form.add_field("caption", caption)
+                form.add_field("parse_mode", "HTML")
+            form.add_field("photo", photo, filename="result.png", content_type="image/png")
+            try:
+                async with self._session.post(
+                    f"{self._base}/sendPhoto",
+                    data=form,
+                    timeout=aiohttp.ClientTimeout(total=20),
+                ) as r:
+                    if r.status == 200:
+                        return
+            except Exception as e:  # noqa: BLE001
+                if attempt == 0:
+                    await asyncio.sleep(0.5)
+                    continue
+                print(f"[Telegram photo error] {e}")
 
     async def get_updates(self, timeout: int = 25):
         """Long-poll for new updates. Yields (chat_id, text) tuples.
