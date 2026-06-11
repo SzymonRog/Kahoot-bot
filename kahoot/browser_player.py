@@ -36,10 +36,13 @@ from kahoot.frames import (
 # kahoot.it DOM, current as of 2026-06. data-functional-selector attributes
 # are Kahoot's own test hooks and the most stable thing on the page.
 SELECTORS = {
-    "pin_input": "#game-input",
+    # Input ids are dynamic (e.g. "_r_2_") — match the functional selector.
+    "pin_input": 'input[data-functional-selector="game-pin-input"]',
     "pin_submit": 'button[data-functional-selector="join-game-pin"]',
-    "nickname_input": "#nickname",
+    # Comma fallbacks: first match wins, hedging against minor DOM changes.
+    "nickname_input": 'input[data-functional-selector="username-input"], #nickname',
     "nickname_submit": 'button[data-functional-selector="join-button-username"]',
+    "cookie_dismiss": "#onetrust-reject-all-handler, #onetrust-accept-btn-handler",
     "answer": 'button[data-functional-selector="answer-{i}"]',
     "multi_submit": 'button[data-functional-selector="multi-select-submit-button"]',
     "text_input": 'input[data-functional-selector="text-answer-input"]',
@@ -114,6 +117,11 @@ async def _join(page, pin: str, name: str) -> None:
         await page.goto(
             "https://kahoot.it/", wait_until="domcontentloaded", timeout=_JOIN_TIMEOUT_MS
         )
+        # The OneTrust cookie banner overlays the page and intercepts clicks.
+        try:
+            await page.click(SELECTORS["cookie_dismiss"], timeout=5000)
+        except Exception:  # noqa: BLE001 — banner absent is fine
+            pass
         await page.fill(SELECTORS["pin_input"], pin, timeout=_JOIN_TIMEOUT_MS)
         await page.click(SELECTORS["pin_submit"], timeout=_CLICK_TIMEOUT_MS)
         await page.fill(SELECTORS["nickname_input"], name, timeout=_JOIN_TIMEOUT_MS)
