@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: kahoot-bot
+    runtime: docker
+    plan: free
+    healthCheckPath: /state
+    envVars:
+      - key: TELEGRAM_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      # Free tier has 512 MB RAM — headless Chromium does not fit reliably,
+      # so use the lightweight websocket player there (no result screenshot).
+      - key: PLAYER_MODE
+        value: websocket
+      - key: DASHBOARD_HOST
+        value: 0.0.0.0

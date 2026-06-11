@@ -1,3 +1,13 @@
+---
+title: Kahoot Bot
+emoji: 🎮
+colorFrom: purple
+colorTo: indigo
+sdk: docker
+app_port: 8080
+pinned: false
+---
+
 # Kahoot Answer Bot
 
 Telegram-driven Kahoot bot. DM a game PIN to your bot:

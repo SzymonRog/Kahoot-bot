@@ -119,7 +119,9 @@ def load_config() -> Config:
         ws_max_reconnects = 5
 
     try:
-        dashboard_port = int(os.getenv("DASHBOARD_PORT") or "8080")
+        # PORT is the conventional variable injected by hosting platforms
+        # (Render, Hugging Face Spaces, ...) — bind it when set.
+        dashboard_port = int(os.getenv("DASHBOARD_PORT") or os.getenv("PORT") or "8080")
     except ValueError:
         dashboard_port = 8080
 
