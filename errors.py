@@ -19,6 +19,11 @@ class SessionError(KahootBotError):
     """Could not obtain or decode the session token."""
 
 
+class BrowserUnavailableError(KahootBotError):
+    """The Playwright browser could not start or join — caller may fall back
+    to the raw-WebSocket player."""
+
+
 async def safe(coro, *, default=None, on_error=None):
     """Await a coroutine, swallowing exceptions.
 

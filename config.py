@@ -25,6 +25,11 @@ class Config:
     auto_submit: bool
     ws_max_reconnects: int
     on_busy: str  # "reject" | "replace"
+    player_mode: str  # "browser" (play in Chromium, screenshot result) | "websocket"
+    dashboard_enabled: bool
+    dashboard_host: str
+    dashboard_port: int
+    dashboard_open: bool  # auto-open the dashboard in a browser on startup
 
 
 def _bool(value: str | None, default: bool) -> bool:
@@ -56,6 +61,10 @@ def load_config() -> Config:
     if on_busy not in ("reject", "replace"):
         on_busy = "reject"
 
+    player_mode = (os.getenv("PLAYER_MODE") or "browser").strip().lower()
+    if player_mode not in ("browser", "websocket"):
+        player_mode = "browser"
+
     try:
         model_timeout = float(os.getenv("MODEL_TIMEOUT_SECONDS") or "4")
     except ValueError:
@@ -65,6 +74,11 @@ def load_config() -> Config:
         ws_max_reconnects = int(os.getenv("WS_MAX_RECONNECTS") or "5")
     except ValueError:
         ws_max_reconnects = 5
+
+    try:
+        dashboard_port = int(os.getenv("DASHBOARD_PORT") or "8080")
+    except ValueError:
+        dashboard_port = 8080
 
     return Config(
         telegram_token=os.environ["TELEGRAM_TOKEN"].strip(),
@@ -77,4 +91,9 @@ def load_config() -> Config:
         auto_submit=_bool(os.getenv("AUTO_SUBMIT"), False),
         ws_max_reconnects=ws_max_reconnects,
         on_busy=on_busy,
+        player_mode=player_mode,
+        dashboard_enabled=_bool(os.getenv("DASHBOARD_ENABLED"), True),
+        dashboard_host=(os.getenv("DASHBOARD_HOST") or "127.0.0.1").strip(),
+        dashboard_port=dashboard_port,
+        dashboard_open=_bool(os.getenv("DASHBOARD_OPEN"), False),
     )
