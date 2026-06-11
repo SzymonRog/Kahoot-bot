@@ -16,6 +16,7 @@ free always-on VPS.
 
 ```bash
 pip install -r requirements.txt
+playwright install chromium   # one-time, for the default browser player mode
 cp .env.example .env      # then fill it in
 python bot.py
 ```
@@ -32,8 +33,31 @@ python bot.py
 | `OPENROUTER_FALLBACK_MODEL` | Optional. Tried only on timeout/error. |
 | `MODEL_TIMEOUT_SECONDS` | Per-question model timeout (default 4). |
 | `AUTO_SUBMIT` | `true` to submit answers automatically. Default `false` (report only). |
+| `PLAYER_MODE` | `browser` (default) plays private quizzes in headless Chromium and sends a **screenshot of the real kahoot.it result page** to Telegram; `websocket` is the old lightweight mode (no screenshot, works on Termux). |
 | `WS_MAX_RECONNECTS` | Live socket reconnect attempts (default 5). |
 | `ON_BUSY` | `reject` (default) or `replace` when a PIN arrives mid-game. |
+| `DASHBOARD_ENABLED` | `true` (default) to serve the live web view. |
+| `DASHBOARD_HOST` | Bind address (default `127.0.0.1`; use `0.0.0.0` for LAN/VPS). |
+| `DASHBOARD_PORT` | Dashboard port (default `8080`). |
+| `DASHBOARD_OPEN` | `true` to auto-open the dashboard in a browser on startup. |
+
+## Watching the bot's session in a browser
+
+Two ways to see what the bot sees:
+
+1. **Result-page photo (default):** with `PLAYER_MODE=browser` the bot plays
+   inside headless Chromium and, when the game ends, sends a screenshot of the
+   **real kahoot.it podium/result page** to your Telegram chat.
+2. **Live dashboard:** the bot also serves a local web page showing join
+   status, every question with the bot's pick, and the final result — updating
+   live. On startup it prints:
+
+```
+Dashboard: open http://localhost:8080 in your browser to watch the bot's session.
+```
+
+Open that URL while a game runs. To watch from another device on your network,
+set `DASHBOARD_HOST=0.0.0.0` and browse to the host machine's IP.
 
 ## Hosting (free, always-on)
 
@@ -41,6 +65,7 @@ python bot.py
   WebSocket alive.
 - **Phone:** Termux — `pkg install python`, then the setup steps above. Keep the
   phone awake/charging during a game.
+- Browser mode needs a real OS (PC/VPS). On Termux set `PLAYER_MODE=websocket`.
 
 ## Layout
 
@@ -52,6 +77,9 @@ solver.py           OpenRouter call -> answer letter
 kahoot/session.py   reserve session + decode token
 kahoot/visibility.py public-quiz check + answer formatting
 kahoot/live.py      live WebSocket join/listen + optional auto-submit
+kahoot/frames.py    shared CometD frame parsing/formatting (both players)
+kahoot/browser_player.py  browser player: Playwright join/click/screenshot
+dashboard.py        local live web view of the bot's session
 errors.py           shared error types
 ```
 
