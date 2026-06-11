@@ -316,7 +316,9 @@ async def main() -> None:
     # which makes every request burn its whole timeout before IPv4 fallback.
     connector = aiohttp.TCPConnector(limit=20, ttl_dns_cache=300, family=socket.AF_INET)
     async with aiohttp.ClientSession(connector=connector) as session:
-        telegram = TelegramClient(cfg.telegram_token, session, cfg.telegram_chat_id)
+        telegram = TelegramClient(
+            cfg.telegram_token, session, cfg.telegram_chat_id, api_base=cfg.telegram_api_base
+        )
         await _prewarm(session)
 
         if cfg.dashboard_enabled:

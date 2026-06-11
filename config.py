@@ -43,6 +43,9 @@ def update_env(key: str, value: str, path: Path = _ENV_PATH) -> None:
 class Config:
     telegram_token: str
     telegram_chat_id: str | None  # None = accept any chat
+    # Telegram Bot API base URL. Point at a relay (e.g. a Cloudflare Worker)
+    # on hosts that block api.telegram.org, such as Hugging Face Spaces.
+    telegram_api_base: str
     openrouter_api_key: str
     bot_name: str
     model: str
@@ -128,6 +131,7 @@ def load_config() -> Config:
     return Config(
         telegram_token=os.environ["TELEGRAM_TOKEN"].strip(),
         telegram_chat_id=_str_or_none(os.getenv("TELEGRAM_CHAT_ID")),
+        telegram_api_base=(os.getenv("TELEGRAM_API_BASE") or "https://api.telegram.org").strip().rstrip("/"),
         openrouter_api_key=os.environ["OPENROUTER_API_KEY"].strip(),
         bot_name=(os.getenv("BOT_NAME") or "SzymonR").strip(),
         model=(os.getenv("OPENROUTER_MODEL") or "google/gemini-2.5-flash-lite").strip(),
