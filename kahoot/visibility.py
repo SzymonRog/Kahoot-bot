@@ -3,15 +3,24 @@
 import aiohttp
 
 
-async def check(session: aiohttp.ClientSession, uuid: str) -> tuple[bool, list]:
-    """Return (is_public, questions).
+async def check(
+    session: aiohttp.ClientSession,
+    uuid: str,
+    base_url: str = "https://create.kahoot.it",
+) -> tuple[bool, list]:
+    """Return (have_answers, questions).
+
+    Fetches the quiz document by UUID and returns its questions whenever the
+    API hands them over — public *or* any unlisted quiz the endpoint will
+    still serve. (A truly private quiz returns 403, and then there is no
+    player-side source for the text, so we fall through to the live path.)
 
     On any failure returns (False, []) so the caller falls through to the live
     path instead of crashing.
     """
     if not uuid:
         return False, []
-    url = f"https://create.kahoot.it/rest/kahoots/{uuid}"
+    url = f"{base_url}/rest/kahoots/{uuid}"
     try:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as r:
             if r.status != 200:
@@ -21,9 +30,8 @@ async def check(session: aiohttp.ClientSession, uuid: str) -> tuple[bool, list]:
         print(f"[Visibility check error] {e}")
         return False, []
 
-    is_public = data.get("visibility", 0) == 1
-    questions = data.get("questions", []) if is_public else []
-    return is_public, questions
+    questions = data.get("questions", []) or []
+    return bool(questions), questions
 
 
 def format_answers(questions: list) -> str:

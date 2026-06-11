@@ -37,6 +37,7 @@ python bot.py
 | `MODEL_TIMEOUT_SECONDS` | Per-question model timeout (default 4). |
 | `AUTO_SUBMIT` | `true` to submit answers automatically. Default `false` (report only). |
 | `PLAYER_MODE` | `browser` (default) plays private quizzes in headless Chromium and sends a **screenshot of the real kahoot.it result page** to Telegram; `websocket` is the old lightweight mode (no screenshot, works on Termux). |
+| `BROWSER_VIEWPORT` | `mobile` (default) renders kahoot.it's phone layout so the result screenshot is portrait/phone-shaped; `desktop` for a wide 1280×800 page. |
 | `SCREENSHOT_DELAY_SECONDS` | Wait before the automatic game-over screenshot (default 7). Raise it if the photo catches a loading screen. |
 | `SCREENSHOT_LINGER_SECONDS` | How long the browser stays open after game over (default 60) so `/screenshot` can re-capture the result page. |
 | `WS_MAX_RECONNECTS` | Live socket reconnect attempts (default 5). |

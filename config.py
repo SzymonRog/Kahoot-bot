@@ -26,6 +26,7 @@ class Config:
     ws_max_reconnects: int
     on_busy: str  # "reject" | "replace"
     player_mode: str  # "browser" (play in Chromium, screenshot result) | "websocket"
+    browser_viewport: str  # "mobile" (phone-shaped page + screenshot) | "desktop"
     screenshot_delay: float   # seconds to wait at game over before the auto-screenshot
     screenshot_linger: float  # seconds to keep the browser open after game over (/screenshot)
     dashboard_enabled: bool
@@ -67,6 +68,10 @@ def load_config() -> Config:
     if player_mode not in ("browser", "websocket"):
         player_mode = "browser"
 
+    browser_viewport = (os.getenv("BROWSER_VIEWPORT") or "mobile").strip().lower()
+    if browser_viewport not in ("mobile", "desktop"):
+        browser_viewport = "mobile"
+
     try:
         screenshot_delay = float(os.getenv("SCREENSHOT_DELAY_SECONDS") or "7")
     except ValueError:
@@ -104,6 +109,7 @@ def load_config() -> Config:
         ws_max_reconnects=ws_max_reconnects,
         on_busy=on_busy,
         player_mode=player_mode,
+        browser_viewport=browser_viewport,
         screenshot_delay=screenshot_delay,
         screenshot_linger=screenshot_linger,
         dashboard_enabled=_bool(os.getenv("DASHBOARD_ENABLED"), True),

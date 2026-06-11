@@ -126,9 +126,9 @@ class Bot:
             await self._telegram.send(f"❌ Could not reserve session: {e}", chat_id)
             return
 
-        is_public, questions = await check(self._session, uuid)
+        have_answers, questions = await check(self._session, uuid)
 
-        if is_public and questions:
+        if have_answers and questions:
             GAME.set_public_answers(questions)
             await self._telegram.send(format_answers(questions), chat_id)
             return

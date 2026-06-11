@@ -52,6 +52,26 @@ SELECTORS = {
 _CLICK_TIMEOUT_MS = 4000
 _JOIN_TIMEOUT_MS = 20000
 
+# Page emulation. Mobile makes kahoot.it render its phone layout, so both the
+# play view and the result screenshot come out phone-shaped (portrait).
+_DESKTOP_PAGE = {"viewport": {"width": 1280, "height": 800}}
+_MOBILE_PAGE = {
+    "viewport": {"width": 390, "height": 844},
+    "screen": {"width": 390, "height": 844},
+    "device_scale_factor": 3,
+    "is_mobile": True,
+    "has_touch": True,
+    "user_agent": (
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) "
+        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 "
+        "Mobile/15E148 Safari/604.1"
+    ),
+}
+
+
+def _page_args(cfg) -> dict:
+    return _MOBILE_PAGE if cfg.browser_viewport == "mobile" else _DESKTOP_PAGE
+
 # Live page registry: while a browser game is running (and for the linger
 # window after game over), bot.py's /screenshot command can capture the
 # bot's current view on demand.
@@ -106,7 +126,7 @@ async def play(
                 f"could not launch Chromium ({e}) — run: playwright install chromium"
             ) from e
 
-        page = await browser.new_page(viewport={"width": 1280, "height": 800})
+        page = await browser.new_page(**_page_args(cfg))
         frames: asyncio.Queue = asyncio.Queue()
         page.on("websocket", lambda ws: _tap_socket(ws, frames))
         _current["page"] = page
