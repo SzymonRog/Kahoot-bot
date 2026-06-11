@@ -18,14 +18,17 @@ import websockets
 
 from config import Config
 from solver import solve, solve_open
-
-_ANSWER_MESSAGE_ID = 45  # controller message id for submitting an answer
-_QUESTION_LIVE_ID = 2    # data.id of the answerable question frame
-_GAME_OVER_ID = 13       # data.id of the podium/game-over frame
-# Question types we can answer with a choice index (single or multi).
-_CHOICE_TYPES = {"quiz", "multiple_select_quiz"}
-# Question types answered with free text.
-_TEXT_TYPES = {"open_ended", "word_cloud"}
+from dashboard import GAME
+from kahoot.frames import (
+    ANSWER_MESSAGE_ID as _ANSWER_MESSAGE_ID,
+    QUESTION_LIVE_ID as _QUESTION_LIVE_ID,
+    GAME_OVER_ID as _GAME_OVER_ID,
+    CHOICE_TYPES as _CHOICE_TYPES,
+    TEXT_TYPES as _TEXT_TYPES,
+    extract_content as _extract_content,
+    format_results as _format_results,
+    record_question as _record,
+)
 
 
 async def listen(
@@ -38,6 +41,7 @@ async def listen(
     stop_event: asyncio.Event,
 ) -> None:
     ws_url = f"wss://play.kahoot.it/cometd/{pin}/{token}"
+    GAME.set_status("connecting", f"Connecting as {cfg.bot_name}…")
     await telegram.send(f"🔒 Private quiz — connecting as <b>{cfg.bot_name}</b>...", chat_id)
 
     attempts = 0
@@ -50,9 +54,11 @@ async def listen(
         except Exception as e:  # noqa: BLE001
             attempts += 1
             if attempts > cfg.ws_max_reconnects or stop_event.is_set():
+                GAME.set_status("error", f"Live connection lost: {e}")
                 await telegram.send(f"❌ Live connection lost: {e}", chat_id)
                 return
             delay = min(2 ** attempts, 30)
+            GAME.set_status("connecting", f"Connection dropped — reconnecting in {delay}s…")
             await telegram.send(
                 f"⚠️ Connection dropped ({e}). Reconnecting in {delay}s "
                 f"({attempts}/{cfg.ws_max_reconnects})...",
@@ -180,6 +186,7 @@ async def _process(ws, session, cfg, telegram, client_id, pin, chat_id, msg, sta
                         "content": json.dumps({"usingNamerator": False}),
                     },
                 })
+                GAME.set_joined(state["name"])
                 await telegram.send(
                     f"✅ Bot <b>{state['name']}</b> joined the game!", chat_id
                 )
@@ -195,6 +202,7 @@ async def _process(ws, session, cfg, telegram, client_id, pin, chat_id, msg, sta
             await _login(ws, client_id, pin, state["name"])
             return
 
+        GAME.set_status("error", f"Could not join: {desc}")
         await telegram.send(f"❌ Could not join: {desc}", chat_id)
         state["fatal"] = True
         return
@@ -205,7 +213,9 @@ async def _process(ws, session, cfg, telegram, client_id, pin, chat_id, msg, sta
     if msg_id == _GAME_OVER_ID:
         if not state["fatal"]:
             state["fatal"] = True
-            await telegram.send(_format_results(_extract_content(data) or {}), chat_id)
+            results = _extract_content(data) or {}
+            GAME.set_results(results)
+            await telegram.send(_format_results(results), chat_id)
         return
 
     # Answerable question.
@@ -238,17 +248,6 @@ def _log_frame(msg: dict) -> None:
         pass
 
 
-def _extract_content(data: dict) -> dict | None:
-    content_raw = data.get("content", None)
-    if content_raw is None:
-        return None
-    try:
-        content = json.loads(content_raw) if isinstance(content_raw, str) else content_raw
-    except (ValueError, TypeError):
-        return None
-    return content if isinstance(content, dict) else None
-
-
 async def _handle_question(session, cfg, telegram, ws, client_id, pin, chat_id, content, q_num) -> None:
     """Solve and report one question. Crash-proof: any error is reported, never
     raised, so the listen loop survives every question in a real game."""
@@ -271,16 +270,20 @@ async def _do_question(session, cfg, telegram, ws, client_id, pin, chat_id, cont
         if qtype in _TEXT_TYPES:
             ans, _raw = await solve_open(session, cfg, qtxt)
             if not ans:
+                _record(q_num, qtxt, qtype, [], [], "", False, "No answer in time.")
                 await telegram.send(f"❓ <b>Q{q_num}:</b> {qtxt}\n\n⚠️ No answer in time.", chat_id)
                 return
             can_submit = cfg.auto_submit
             note = " (auto-submitted)" if can_submit else ""
+            _record(q_num, qtxt, qtype, [], [], ans, can_submit, "")
             await telegram.send(
                 f"❓ <b>Q{q_num}:</b> {qtxt}\n\n🤖 Answer: <b>{ans}</b>{note}", chat_id
             )
             if can_submit:
                 await _submit_text(ws, client_id, pin, content, ans)
             return
+        _record(q_num, qtxt, qtype, [], [], "", False,
+                f"{qtype or 'open'} question — no fixed options to pick.")
         await telegram.send(
             f"❓ <b>Q{q_num}:</b> {qtxt or '(no text)'}\n\n"
             f"⚠️ {qtype or 'open'} question — no fixed options to pick.",
@@ -291,6 +294,7 @@ async def _do_question(session, cfg, telegram, ws, client_id, pin, chat_id, cont
     idxs, _raw = await solve(session, cfg, qtxt, choices, multi=multi)
 
     if not idxs:
+        _record(q_num, qtxt, qtype, choices, [], "", False, "No answer in time.")
         await telegram.send(f"❓ <b>Q{q_num}:</b> {qtxt}\n\n⚠️ No answer in time.", chat_id)
         return
 
@@ -303,6 +307,7 @@ async def _do_question(session, cfg, telegram, ws, client_id, pin, chat_id, cont
 
     can_submit = cfg.auto_submit and qtype in _CHOICE_TYPES
     note = " (auto-submitted)" if can_submit else ""
+    _record(q_num, qtxt, qtype, choices, idxs, "", can_submit, "")
     await telegram.send(
         f"❓ <b>Q{q_num}:</b> {qtxt}{multi_tag}\n\n{opts_fmt}\n\n"
         f"🤖 Answer: <b>{letters}</b>{note}",
@@ -358,21 +363,3 @@ async def _submit_text(ws, client_id, pin, content, text) -> None:
         })
     except Exception as e:  # noqa: BLE001
         print(f"[Auto-submit error] {e}")
-
-
-def _format_results(c: dict) -> str:
-    """Build the end-of-game summary from the podium frame."""
-    summary = "🏁 <b>Game over</b>"
-    title = c.get("quizTitle")
-    if title:
-        summary += f" — {title}"
-    parts = []
-    if c.get("rank") is not None:
-        parts.append(f"🏅 Rank: {c['rank']}")
-    if c.get("totalScore") is not None:
-        parts.append(f"⭐ Score: {c['totalScore']}")
-    if c.get("correctCount") is not None or c.get("incorrectCount") is not None:
-        parts.append(f"✅ {c.get('correctCount', 0)}   ❌ {c.get('incorrectCount', 0)}")
-    if parts:
-        summary += "\n" + "\n".join(parts)
-    return summary
