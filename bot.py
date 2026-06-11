@@ -11,6 +11,7 @@ Config: copy .env.example to .env and fill it in.
 
 import asyncio
 import html
+import socket
 import webbrowser
 from dataclasses import replace
 
@@ -290,23 +291,30 @@ class Bot:
 
 
 async def _prewarm(session: aiohttp.ClientSession) -> None:
-    """Open TLS/DNS to the hosts we'll hit, so the first real call is warm."""
+    """Open TLS/DNS to the hosts we'll hit, so the first real call is warm.
+
+    Prints one line per host so a hosting platform's boot log shows immediately
+    which upstream is unreachable.
+    """
     async def _ping(url):
         try:
             async with session.get(url, timeout=aiohttp.ClientTimeout(total=5)):
-                pass
-        except Exception:  # noqa: BLE001
-            pass
+                print(f"[prewarm] {url} ok")
+        except Exception as e:  # noqa: BLE001
+            print(f"[prewarm] {url} FAILED: {type(e).__name__} {e}")
 
     await asyncio.gather(
         _ping("https://kahoot.it/"),
         _ping("https://openrouter.ai/"),
+        _ping("https://api.telegram.org/"),
     )
 
 
 async def main() -> None:
     cfg = load_config()
-    connector = aiohttp.TCPConnector(limit=20, ttl_dns_cache=300)
+    # family=AF_INET: some container hosts advertise IPv6 but blackhole it,
+    # which makes every request burn its whole timeout before IPv4 fallback.
+    connector = aiohttp.TCPConnector(limit=20, ttl_dns_cache=300, family=socket.AF_INET)
     async with aiohttp.ClientSession(connector=connector) as session:
         telegram = TelegramClient(cfg.telegram_token, session, cfg.telegram_chat_id)
         await _prewarm(session)
