@@ -10,6 +10,7 @@ Config: copy .env.example to .env and fill it in.
 """
 
 import asyncio
+import webbrowser
 
 import aiohttp
 
@@ -18,7 +19,9 @@ from telegram_client import TelegramClient
 from kahoot.session import get_session
 from kahoot.visibility import check, format_answers
 from kahoot.live import listen
-from errors import GameNotFoundError
+from kahoot.browser_player import play as play_in_browser
+from errors import GameNotFoundError, BrowserUnavailableError
+from dashboard import GAME, start_dashboard
 
 
 class Bot:
@@ -98,29 +101,47 @@ class Bot:
 
     # ── Solve one PIN ─────────────────────────────────────
     async def _solve(self, chat_id: str, pin: str, stop_event: asyncio.Event) -> None:
+        GAME.start_game(pin, self._cfg.bot_name)
         await self._telegram.send(f"🔍 Checking game PIN <b>{pin}</b>...", chat_id)
         try:
             token, uuid = await get_session(self._session, pin)
         except GameNotFoundError as e:
+            GAME.set_status("error", str(e))
             await self._telegram.send(f"❌ {e}", chat_id)
             return
         except Exception as e:  # noqa: BLE001
+            GAME.set_status("error", f"Could not reserve session: {e}")
             await self._telegram.send(f"❌ Could not reserve session: {e}", chat_id)
             return
 
         is_public, questions = await check(self._session, uuid)
 
         if is_public and questions:
+            GAME.set_public_answers(questions)
             await self._telegram.send(format_answers(questions), chat_id)
             return
 
         if not token:
+            GAME.set_status("error", "Private quiz but no session token — cannot join.")
             await self._telegram.send(
                 "⚠️ Private quiz but no session token — cannot join.", chat_id
             )
             return
 
         try:
+            if self._cfg.player_mode == "browser":
+                try:
+                    # The browser does its own join — the reserved token is unused.
+                    await play_in_browser(
+                        self._session, self._cfg, self._telegram, pin, chat_id, stop_event
+                    )
+                    return
+                except BrowserUnavailableError as e:
+                    await self._telegram.send(
+                        f"⚠️ Browser mode unavailable ({e}) — falling back to "
+                        f"WebSocket mode (no screenshot).",
+                        chat_id,
+                    )
             await listen(
                 self._session, self._cfg, self._telegram, pin, token, chat_id, stop_event
             )
@@ -159,6 +180,16 @@ async def main() -> None:
     async with aiohttp.ClientSession(connector=connector) as session:
         telegram = TelegramClient(cfg.telegram_token, session, cfg.telegram_chat_id)
         await _prewarm(session)
+
+        if cfg.dashboard_enabled:
+            try:
+                url = await start_dashboard(cfg.dashboard_host, cfg.dashboard_port)
+                print(f"Dashboard: open {url} in your browser to watch the bot's session.")
+                if cfg.dashboard_open:
+                    webbrowser.open(url)
+            except Exception as e:  # noqa: BLE001
+                print(f"[Dashboard] could not start ({e}); continuing without it.")
+
         if cfg.telegram_chat_id:
             await telegram.send("🤖 Kahoot bot online. Send me a PIN.")
         bot = Bot(cfg, session, telegram)
