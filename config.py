@@ -7,10 +7,36 @@ message instead of failing mid-game.
 import os
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 load_dotenv()
+
+_ENV_PATH = Path(__file__).with_name(".env")
+
+
+def update_env(key: str, value: str, path: Path = _ENV_PATH) -> None:
+    """Upsert ``KEY=value`` in the .env file, preserving other lines/comments.
+
+    Lets the Telegram settings commands persist changes across restarts. A
+    no-op if .env doesn't exist (the running process still uses the in-memory
+    value); never raises — a failed write must not break the bot.
+    """
+    try:
+        if not path.exists():
+            return
+        lines = path.read_text(encoding="utf-8").splitlines()
+        prefix = f"{key}="
+        for i, line in enumerate(lines):
+            if line.lstrip().startswith(prefix):  # skip "# KEY=" comments
+                lines[i] = f"{key}={value}"
+                break
+        else:
+            lines.append(f"{key}={value}")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except Exception as e:  # noqa: BLE001
+        print(f"[update_env error] {e}")
 
 
 @dataclass(frozen=True)

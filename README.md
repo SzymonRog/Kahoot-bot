@@ -10,6 +10,12 @@ Telegram-driven Kahoot bot. DM a game PIN to your bot:
 Commands: send a PIN to play, `/stop`, `/status`, `/screenshot` (photo of the
 bot's current browser view, also available after game over), `/help`.
 
+Change settings from Telegram (saved to `.env`, applied on the next game):
+`/username <name>`, `/autosubmit on|off`, `/mode browser|websocket`,
+`/viewport mobile|desktop`, `/delay <seconds>` (wait before the result
+screenshot), `/linger <seconds>`, `/onbusy reject|replace`, `/model <id>`.
+`/settings` shows the current values.
+
 Built for **low latency** and **resilience** — one long-lived process that
 survives an entire event without a restart. Uses Telegram long-polling, so it
 needs no public URL or open ports: runs identically on a phone (Termux) or a

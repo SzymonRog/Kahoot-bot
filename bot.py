@@ -10,11 +10,13 @@ Config: copy .env.example to .env and fill it in.
 """
 
 import asyncio
+import html
 import webbrowser
+from dataclasses import replace
 
 import aiohttp
 
-from config import load_config, Config
+from config import load_config, update_env, Config
 from telegram_client import TelegramClient
 from kahoot.session import get_session
 from kahoot.visibility import check, format_answers
@@ -38,7 +40,7 @@ class Bot:
 
         text = text.strip()
         if text.startswith("/"):
-            await self._handle_command(chat_id, text.split()[0].lower())
+            await self._handle_command(chat_id, text)
             return
 
         pin = text
@@ -63,7 +65,11 @@ class Bot:
         self._active = (task, stop_event)
 
     # ── Commands ──────────────────────────────────────────
-    async def _handle_command(self, chat_id: str, cmd: str) -> None:
+    async def _handle_command(self, chat_id: str, text: str) -> None:
+        parts = text.split()
+        cmd = parts[0].lower()
+        arg = text[len(parts[0]):].strip()  # everything after the command verb
+
         if cmd == "/stop":
             if self._active and not self._active[0].done():
                 await self._cancel_active()
@@ -86,18 +92,130 @@ class Bot:
             await self._telegram.send(
                 "🟢 A game is running." if running else "⚪ Idle — send a PIN.", chat_id
             )
+        elif cmd in self._SETTINGS:
+            await self._handle_setting(chat_id, cmd, arg)
+        elif cmd == "/settings":
+            await self._telegram.send(self._settings_summary(), chat_id)
         elif cmd in ("/help", "/start"):
-            await self._telegram.send(
-                "<b>Kahoot bot</b>\n"
-                "• Send a numeric <b>PIN</b> to solve a game.\n"
-                "• /stop — stop the current game.\n"
-                "• /screenshot — photo of the bot's current browser view.\n"
-                "• /status — is a game running?\n"
-                "• /help — this message.",
-                chat_id,
-            )
+            await self._telegram.send(self._help_text(), chat_id)
         else:
             await self._telegram.send("Unknown command. /help for options.", chat_id)
+
+    # Command → (Config field, .env key, parser). The parser turns the raw
+    # argument string into a (value, display) pair, or raises ValueError with
+    # a usage hint. New game settings take effect on the next game.
+    _SETTINGS = {
+        "/username": ("bot_name", "BOT_NAME", "_p_name"),
+        "/autosubmit": ("auto_submit", "AUTO_SUBMIT", "_p_bool"),
+        "/mode": ("player_mode", "PLAYER_MODE", "_p_mode"),
+        "/viewport": ("browser_viewport", "BROWSER_VIEWPORT", "_p_viewport"),
+        "/delay": ("screenshot_delay", "SCREENSHOT_DELAY_SECONDS", "_p_seconds"),
+        "/linger": ("screenshot_linger", "SCREENSHOT_LINGER_SECONDS", "_p_seconds"),
+        "/onbusy": ("on_busy", "ON_BUSY", "_p_onbusy"),
+        "/model": ("model", "OPENROUTER_MODEL", "_p_name"),
+    }
+
+    async def _handle_setting(self, chat_id: str, cmd: str, arg: str) -> None:
+        field, env_key, parser_name = self._SETTINGS[cmd]
+        if not arg:
+            await self._telegram.send(
+                f"Usage: {cmd} &lt;value&gt;\nCurrent {env_key} = "
+                f"<b>{html.escape(self._display(field))}</b>",
+                chat_id,
+            )
+            return
+        try:
+            value, display = getattr(self, parser_name)(arg)
+        except ValueError as e:
+            await self._telegram.send(f"⚠️ {e}", chat_id)
+            return
+        self._cfg = replace(self._cfg, **{field: value})
+        update_env(env_key, display)
+        await self._telegram.send(
+            f"✅ {env_key} = <b>{html.escape(display)}</b> (applies to the next game)",
+            chat_id,
+        )
+
+    # ── argument parsers: return (typed_value, env_display) ──
+    @staticmethod
+    def _p_name(arg: str):
+        return arg, arg
+
+    @staticmethod
+    def _p_bool(arg: str):
+        v = arg.lower()
+        if v in ("on", "true", "yes", "1"):
+            return True, "true"
+        if v in ("off", "false", "no", "0"):
+            return False, "false"
+        raise ValueError("Use on or off.")
+
+    @staticmethod
+    def _p_mode(arg: str):
+        v = arg.lower()
+        if v not in ("browser", "websocket"):
+            raise ValueError("Use browser or websocket.")
+        return v, v
+
+    @staticmethod
+    def _p_viewport(arg: str):
+        v = arg.lower()
+        if v not in ("mobile", "desktop"):
+            raise ValueError("Use mobile or desktop.")
+        return v, v
+
+    @staticmethod
+    def _p_onbusy(arg: str):
+        v = arg.lower()
+        if v not in ("reject", "replace"):
+            raise ValueError("Use reject or replace.")
+        return v, v
+
+    @staticmethod
+    def _p_seconds(arg: str):
+        try:
+            f = float(arg)
+        except ValueError:
+            raise ValueError("Give a number of seconds, e.g. 7 or 10.5.")
+        if f < 0:
+            raise ValueError("Seconds can't be negative.")
+        display = str(int(f)) if f.is_integer() else str(f)
+        return f, display
+
+    def _display(self, field: str) -> str:
+        val = getattr(self._cfg, field)
+        if isinstance(val, bool):
+            return "true" if val else "false"
+        if isinstance(val, float):
+            return str(int(val)) if val.is_integer() else str(val)
+        return str(val)
+
+    def _settings_summary(self) -> str:
+        lines = ["<b>Current settings</b>"]
+        for cmd, (field, env_key, _parser) in self._SETTINGS.items():
+            lines.append(f"• {cmd} — {html.escape(self._display(field))}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _help_text() -> str:
+        return (
+            "<b>Kahoot bot</b>\n"
+            "• Send a numeric <b>PIN</b> to solve a game.\n"
+            "• /stop — stop the current game.\n"
+            "• /screenshot — photo of the bot's current browser view.\n"
+            "• /status — is a game running?\n"
+            "• /settings — show current settings.\n"
+            "\n<b>Change settings</b> (saved to .env, used next game):\n"
+            "• /username &lt;name&gt; — player name.\n"
+            "• /autosubmit on|off — submit answers automatically.\n"
+            "• /mode browser|websocket — player mode.\n"
+            "• /viewport mobile|desktop — browser/screenshot shape.\n"
+            "• /delay &lt;seconds&gt; — wait before the result screenshot.\n"
+            "• /linger &lt;seconds&gt; — keep browser open after game over.\n"
+            "• /onbusy reject|replace — behavior when a PIN arrives mid-game.\n"
+            "• /model &lt;id&gt; — OpenRouter model id.\n"
+            "• /help — this message."
+        )
 
     async def _cancel_active(self) -> None:
         if not self._active:
